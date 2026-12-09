@@ -116,11 +116,11 @@ static void compute_layout(const BoardCaps& c) {
         L.margin = 6;
 #ifdef BOARD_EPAPER_154G
         // The four-colour usage-only board spends every pixel on data: no
-        // redundant page title, logo, or tracking footer. Two 91 px provider
-        // cards plus a 6 px gap fill y=6..194.
+        // redundant page title, logo, or tracking footer. One Claude card
+        // fills y=6..194.
         L.title_y = 0;
         L.content_y = 6;
-        L.usage_panel_h = 91;
+        L.usage_panel_h = 188;
         L.usage_panel_gap = 6;
 #else
         // title_y=4 lines up the visible top of the "Usage" /
@@ -137,7 +137,7 @@ static void compute_layout(const BoardCaps& c) {
         L.usage_panel_gap = 4;
 #endif
         // Legacy single-provider geometry remains defined here; the 1.54G
-        // dual-provider builder uses compact quota rows inside the same cards.
+        // builder uses compact quota rows inside its Claude card.
         L.usage_bar_y = 32;
         L.usage_reset_y = 46;
         L.usage_bar_h = 10;
@@ -210,17 +210,8 @@ static constexpr int QUOTA_BAR_X = 30;
 static constexpr int QUOTA_BAR_W = 146;
 static constexpr int RESET_TICK_W = 2;
 static lv_obj_t* panel_claude;
-static lv_obj_t* panel_codex;
 static lv_obj_t* row_claude_session;
 static lv_obj_t* row_claude_weekly;
-static lv_obj_t* row_codex_session;
-static lv_obj_t* row_codex_weekly;
-static lv_obj_t* bar_codex_session;
-static lv_obj_t* lbl_codex_session_pct;
-static lv_obj_t* lbl_codex_session_reset;
-static lv_obj_t* bar_codex_weekly;
-static lv_obj_t* lbl_codex_weekly_pct;
-static lv_obj_t* lbl_codex_weekly_reset;
 #endif
 static lv_obj_t* lbl_anim;      // status line: connection state + whimsical idle
 
@@ -564,58 +555,27 @@ static lv_obj_t* make_provider_panel(lv_obj_t* parent, int y,
     return panel;
 }
 
-static void layout_provider_cards(bool claude_short, bool claude_weekly,
-                                  bool codex_short, bool codex_weekly) {
-    int claude_rows = (claude_short ? 1 : 0) + (claude_weekly ? 1 : 0);
-    int codex_rows = (codex_short ? 1 : 0) + (codex_weekly ? 1 : 0);
-    if (claude_rows == 0) claude_rows = 1;
-    if (codex_rows == 0) codex_rows = 1;
-
-    int claude_h = 90;
-    int codex_h = 90;
-    if (claude_rows > codex_rows) {
-        claude_h = 112;
-        codex_h = 68;
-    } else if (codex_rows > claude_rows) {
-        claude_h = 68;
-        codex_h = 112;
-    }
-
-    lv_obj_set_pos(panel_claude, L.margin, L.content_y);
-    lv_obj_set_size(panel_claude, L.content_w, claude_h);
-    lv_obj_set_pos(panel_codex, L.margin,
-                   L.content_y + claude_h + L.usage_panel_gap);
-    lv_obj_set_size(panel_codex, L.content_w, codex_h);
-
-    // LVGL resolves percentage/content sizes lazily. Flush the resize before
-    // layout_provider_rows() reads each panel height; otherwise a 91 -> 68 px
-    // card still reports 91 here and its centred row overflows the bottom.
-    lv_obj_update_layout(panel_claude);
-    lv_obj_update_layout(panel_codex);
-}
-
 static void layout_provider_rows(lv_obj_t* panel,
                                  lv_obj_t* short_row, lv_obj_t* weekly_row,
                                  bool has_short, bool has_weekly) {
+    // LVGL resolves sizes lazily. Flush the layout so the height below is real.
+    lv_obj_update_layout(panel);
     const int panel_h = lv_obj_get_height(panel);
     if (has_short && has_weekly) {
         lv_obj_clear_flag(short_row, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(weekly_row, LV_OBJ_FLAG_HIDDEN);
-        if (panel_h >= 100) {
-            lv_obj_set_y(short_row, 34);
-            lv_obj_set_y(weekly_row, 72);
-        } else {
-            lv_obj_set_y(short_row, 27);
-            lv_obj_set_y(weekly_row, 57);
-        }
+        // Spread the two 24 px rows evenly below the 24 px title.
+        const int gap = (panel_h - 24 - 2 * 24) / 3;
+        lv_obj_set_y(short_row, 24 + gap);
+        lv_obj_set_y(weekly_row, 24 + 2 * gap + 24);
     } else if (has_short) {
         lv_obj_clear_flag(short_row, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(weekly_row, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_y(short_row, 24 + (panel_h - 50) / 2);
     } else {
-        // Weekly-only is the common Codex account shape. Keep exactly one
-        // centred row; if neither window is available it also carries the
-        // honest "--" unavailable state instead of leaving an empty card.
+        // Weekly-only: keep exactly one centred row. If neither window is
+        // available, this row shows the honest "--" unavailable state
+        // instead of an empty card.
         lv_obj_add_flag(short_row, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(weekly_row, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_y(weekly_row, 24 + (panel_h - 50) / 2);
@@ -709,15 +669,6 @@ static void init_usage_screen(lv_obj_t* scr) {
         &lbl_session_pct, &bar_session, &lbl_session_reset,
         &row_claude_weekly,
         &lbl_weekly_pct, &bar_weekly, &lbl_weekly_reset);
-    panel_codex = make_provider_panel(
-        usage_group, L.content_y + L.usage_panel_h + L.usage_panel_gap,
-        "Codex", COL_TEXT,
-        &row_codex_session,
-        &lbl_codex_session_pct, &bar_codex_session,
-        &lbl_codex_session_reset,
-        &row_codex_weekly,
-        &lbl_codex_weekly_pct, &bar_codex_weekly,
-        &lbl_codex_weekly_reset);
 
 #else
     make_usage_panel(usage_group, L.content_y, "Current",
@@ -948,30 +899,9 @@ void ui_update(const UsageData* data) {
 #endif
 
 #ifdef BOARD_EPAPER_154G
-    const bool claude_short = data->session_pct >= 0.0f;
-    const bool claude_weekly = data->weekly_pct >= 0.0f;
-    const bool codex_short = data->codex_session_pct >= 0.0f;
-    const bool codex_weekly = data->codex_weekly_pct >= 0.0f;
-    layout_provider_cards(claude_short, claude_weekly,
-                          codex_short, codex_weekly);
     layout_provider_rows(panel_claude,
                          row_claude_session, row_claude_weekly,
-                         claude_short, claude_weekly);
-    layout_provider_rows(panel_codex,
-                         row_codex_session, row_codex_weekly,
-                         codex_short, codex_weekly);
-
-    set_usage_metric(lbl_codex_session_pct, bar_codex_session,
-                     data->codex_session_pct);
-    set_reset_tick(lbl_codex_session_reset,
-                   data->codex_session_reset_mins, 300,
-                   data->codex_session_pct);
-
-    set_usage_metric(lbl_codex_weekly_pct, bar_codex_weekly,
-                     data->codex_weekly_pct);
-    set_reset_tick(lbl_codex_weekly_reset,
-                   data->codex_weekly_reset_mins, 10080,
-                   data->codex_weekly_pct);
+                         data->session_pct >= 0.0f, data->weekly_pct >= 0.0f);
 #endif
 }
 
