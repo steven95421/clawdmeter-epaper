@@ -121,7 +121,6 @@ static void compute_layout(const BoardCaps& c) {
         L.title_y = 0;
         L.content_y = 6;
         L.usage_panel_h = 188;
-        L.usage_panel_gap = 6;
 #else
         // title_y=4 lines up the visible top of the "Usage" /
         // "Bluetooth" header glyphs with the visible-content top of
@@ -379,7 +378,7 @@ static lv_obj_t* make_pill(lv_obj_t* parent, const char* text) {
     // (light fill, dark text in LVGL) so it renders as a solid BLACK pill
     // with WHITE "Current"/"Weekly" text on the panel.
 #ifdef BOARD_EPAPER_154G
-    // 154G 扁平双服务方版式不会调用此分支；若启用，COL_RED 仍为红墨，
+    // 154G 扁平单卡版式不会调用此分支；若启用，COL_RED 仍为红墨，
     // COL_BG 文字映射为黑墨，COL_TEXT 边框映射为白纸。
     lv_obj_set_style_bg_color(lbl, COL_RED, 0);
     lv_obj_set_style_text_color(lbl, COL_BG, 0);
@@ -518,6 +517,8 @@ static lv_obj_t* make_provider_row(lv_obj_t* panel, int y, const char* window,
     lv_obj_set_style_bg_opa(*out_reset, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(*out_reset, 0, 0);
     lv_obj_set_style_radius(*out_reset, 1, 0);
+    // Hidden until set_reset_tick() gets a real reset time.
+    lv_obj_add_flag(*out_reset, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_pad_all(*out_reset, 0, 0);
     lv_obj_clear_flag(*out_reset, LV_OBJ_FLAG_SCROLLABLE);
     return row;
@@ -669,6 +670,10 @@ static void init_usage_screen(lv_obj_t* scr) {
         &lbl_session_pct, &bar_session, &lbl_session_reset,
         &row_claude_weekly,
         &lbl_weekly_pct, &bar_weekly, &lbl_weekly_reset);
+    // A cold boot can show this screen before the first payload. Place the
+    // rows for the 188 px card now, not at the generic row positions.
+    layout_provider_rows(panel_claude, row_claude_session, row_claude_weekly,
+                         true, true);
 
 #else
     make_usage_panel(usage_group, L.content_y, "Current",

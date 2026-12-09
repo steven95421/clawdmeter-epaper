@@ -24,7 +24,7 @@ static inline void format_reset_time(int mins, char* buf, size_t len) {
     }
 }
 
-// Dense reset label for the dual-provider 200x200 card rows. The long form
+// Dense reset label for the 200x200 card rows. The long form
 // above remains unchanged for the original Current / Weekly panels.
 static inline void format_reset_compact(int mins, char* buf, size_t len) {
 #ifdef BOARD_EPAPER_154G
